@@ -11,7 +11,8 @@ const io = new Server(server, {
   pingInterval: 10000,
 });
 
-const PORT = 3000;
+//const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
 let gameState = {
   phase: 'waiting',
