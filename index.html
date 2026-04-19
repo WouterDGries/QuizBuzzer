@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Quiz Buzzer</title>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', sans-serif; background: #0f0f1a; color: #fff; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .screen { display: none; width: 100%; max-width: 420px; text-align: center; }
+  .screen.active { display: block; }
+  h1 { font-size: 2rem; color: #a78bfa; margin-bottom: 8px; }
+  p { color: #9ca3af; margin-bottom: 20px; }
+  input[type="text"] { width: 100%; padding: 14px; border-radius: 12px; border: 2px solid #374151; background: #1f2937; color: #fff; font-size: 1rem; margin-bottom: 12px; outline: none; }
+  button { width: 100%; padding: 14px; border-radius: 12px; border: none; background: #7c3aed; color: white; font-size: 1rem; font-weight: 600; cursor: pointer; margin-bottom: 10px; }
+  button:disabled { background: #374151; opacity: 0.6; cursor: not-allowed; }
+  button.secondary { background: #374151; }
+  .timer-ring { width: 120px; height: 120px; border-radius: 50%; background: conic-gradient(#7c3aed var(--pct, 100%), #1f2937 0%); display: flex; align-items: center; justify-content: center; margin: 0 auto 20px; font-size: 2rem; font-weight: bold; }
+  .timer-inner { width: 90px; height: 90px; background: #0f0f1a; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+  .question-box { background: #1f2937; border-radius: 12px; padding: 16px; margin-bottom: 20px; }
+  .points-badge { font-weight: bold; padding: 12px 24px; border-radius: 12px; margin: 20px 0; display: inline-block; font-size: 1.5rem; }
+  .pos { background: #059669; box-shadow: 0 0 15px rgba(5, 150, 105, 0.4); }
+  .neg { background: #dc2626; box-shadow: 0 0 15px rgba(220, 38, 38, 0.4); }
+  .neutral { background: #4b5563; }
+  .score-display { background: #1f2937; padding: 20px; border-radius: 16px; border: 1px solid #374151; margin-top: 10px; }
+  .score-val { font-size: 2.5rem; font-weight: bold; color: #f59e0b; display: block; }
+  .rejoin-overlay { display: none; position: fixed; inset: 0; background: #0f0f1a; z-index: 1000; padding: 40px; text-align: center; }
+</style>
+</head>
+<body>
+
+<div id="rejoin-overlay" class="rejoin-overlay">
+    <h1>Select your account</h1>
+    <p>Disconnected players are listed below</p>
+    <div id="locked-player-list" style="margin-top:20px; display:flex; flex-direction:column; gap:10px;"></div>
+    <button class="secondary" style="margin-top:20px;" onclick="closeRejoinOverlay()">Cancel & Back</button>
+</div>
+
+<div id="screen-join" class="screen active">
+  <h1>🎯 Quiz Buzzer</h1>
+  <p>Enter your name to play</p>
+  <input type="text" id="player-name" placeholder="Your name...">
+  <button id="join-btn">New Join</button>
+  <button id="rejoin-btn" class="secondary">Join Existing Account</button>
+  <p id="msg-area" style="font-size: 0.9rem; color: #f87171;"></p>
+</div>
+
+<div id="screen-waiting" class="screen">
+  <h1 id="welcome-msg">Welcome!</h1>
+  <p>Waiting for the host...</p>
+  <p id="player-count-msg"></p>
+  <p id="conn-status" style="font-size: 0.7rem; color: #4b5563;">Connecting...</p>
+</div>
+
+<div id="screen-active" class="screen">
+  <div class="timer-ring" id="timer-ring"><div class="timer-inner" id="timer-display">30</div></div>
+  <div class="question-box" id="question-display"></div>
+  <input type="text" id="answer-input" placeholder="Type your answer...">
+  <button id="submit-btn">Submit Answer ✓</button>
+</div>
+
+<div id="screen-results" class="screen">
+  <h1>⏱️ Time's Up!</h1>
+  <p>Your result for this round:</p>
+  <div id="my-points-area"></div>
+</div>
+
+<div id="screen-leaderboard" class="screen">
+  <h1>🏆 Game Progress</h1>
+  <div class="score-display">
+    <p>Your Total Score</p>
+    <span id="my-total-score" class="score-val">0</span>
+    <p style="margin-top:10px; font-size:0.9rem;">Waiting for the next round...</p>
+  </div>
+</div>
+
+<script>
+  const socket = io({ reconnectionDelay: 500 });
+  let lastPhase = '';
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      socket.emit('player_cheating');
+    }
+  });
+
+  function attemptRejoin() {
+    const savedToken = localStorage.getItem('quizToken');
+    if (savedToken) socket.emit('request_rejoin', { token: savedToken });
+  }
+
+  document.addEventListener('visibilitychange', () => { 
+    if (document.visibilityState === 'visible') attemptRejoin(); 
+  });
+
+  socket.on('connect', attemptRejoin);
+  socket.on('disconnect', () => {
+    document.getElementById('conn-status').textContent = "Connection lost. Reconnecting...";
+    document.getElementById('conn-status').style.color = "#dc2626";
+  });
+
+  document.getElementById('join-btn').onclick = () => {
+    const name = document.getElementById('player-name').value;
+    socket.emit('player_join', { name });
+  };
+
+  function openRejoinOverlay() { document.getElementById('rejoin-overlay').style.display = 'block'; }
+  function closeRejoinOverlay() { document.getElementById('rejoin-overlay').style.display = 'none'; }
+  function requestSpecificRejoin(token) {
+      localStorage.setItem('quizToken', token);
+      socket.emit('request_rejoin', { token });
+      closeRejoinOverlay();
+  }
+  document.getElementById('rejoin-btn').onclick = openRejoinOverlay;
+
+  document.getElementById('submit-btn').onclick = () => {
+    const input = document.getElementById('answer-input');
+    const btn = document.getElementById('submit-btn');
+    const val = input.value.trim();
+    if(!val) return;
+    btn.disabled = true; input.disabled = true;
+    btn.textContent = "Sending...";
+    socket.emit('submit_answer', { answer: val });
+  };
+
+  socket.on('session_created', (data) => {
+    localStorage.setItem('quizToken', data.sessionToken);
+    updateIdentityUI(data.name);
+    showScreen('waiting');
+  });
+
+  socket.on('rejoin_success', (data) => {
+    localStorage.setItem('quizToken', data.sessionToken);
+    updateIdentityUI(data.name);
+  });
+
+  socket.on('rejoin_pending', (data) => {
+    showScreen('join');
+    document.getElementById('msg-area').textContent = `Request sent for ${data.name}. Waiting for host approval...`;
+    document.getElementById('msg-area').style.color = "#3b82f6";
+  });
+
+  socket.on('join_error', (data) => { 
+    document.getElementById('msg-area').textContent = data.message; 
+    document.getElementById('msg-area').style.color = "#f87171"; 
+  });
+
+  socket.on('state_update', (state) => {
+    const currentToken = localStorage.getItem('quizToken');
+    document.getElementById('player-count-msg').textContent = `${state.playerCount} players connected`;
+
+    const lockedList = document.getElementById('locked-player-list');
+    lockedList.innerHTML = Object.entries(state.players)
+      .filter(([token, p]) => p.isLocked)
+      .map(([token, p]) => `<button onclick="requestSpecificRejoin('${token}')">${p.name}</button>`)
+      .join('') || "<p style='color:#6b7280'>No disconnected accounts found.</p>";
+
+    if (!currentToken || !state.players[currentToken]) {
+        if (!document.getElementById('screen-join').classList.contains('active')) showScreen('join');
+        return;
+    }
+
+    const me = state.players[currentToken];
+    if (me.isLocked) { if(!me.rejoinRequest) showScreen('join'); return; }
+
+    if (state.phase === 'active') {
+        const hasAnswered = !!state.answers[currentToken];
+        const input = document.getElementById('answer-input');
+        const btn = document.getElementById('submit-btn');
+        input.disabled = hasAnswered; btn.disabled = hasAnswered;
+        btn.textContent = hasAnswered ? "Answered ✓" : "Submit Answer ✓";
+        if (!hasAnswered && lastPhase !== 'active') input.value = '';
+        document.getElementById('question-display').textContent = state.question || "Look at host screen!";
+        document.getElementById('timer-display').textContent = state.timeLeft;
+        const pct = (state.timeLeft / state.timerDuration) * 100;
+        document.getElementById('timer-ring').style.setProperty('--pct', `${pct}%`);
+        showScreen('active');
+    } else if (state.phase === 'results') {
+        const pArea = document.getElementById('my-points-area');
+        const pClass = me.lastPoints > 0 ? 'pos' : (me.lastPoints < 0 ? 'neg' : 'neutral');
+        pArea.innerHTML = `<div class="points-badge ${pClass}">${me.lastPoints > 0 ? '+' : ''}${me.lastPoints} pts</div>`;
+        showScreen('results');
+    } else if (state.phase === 'leaderboard') {
+        document.getElementById('my-total-score').textContent = me.score;
+        showScreen('leaderboard');
+    } else { showScreen('waiting'); }
+    lastPhase = state.phase;
+  });
+
+  function updateIdentityUI(name) {
+    document.getElementById('welcome-msg').textContent = `Hi, ${name}!`;
+    document.getElementById('conn-status').textContent = "Connected";
+    document.getElementById('conn-status').style.color = "#059669";
+  }
+
+  function showScreen(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById('screen-' + id).classList.add('active');
+  }
+</script>
+</body>
+</html>

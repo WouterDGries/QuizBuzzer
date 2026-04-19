@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Host Dashboard</title>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', sans-serif; background: #111827; color: #f9fafb; padding: 24px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .card { background: #1f2937; border-radius: 16px; padding: 20px; border: 1px solid #374151; margin-bottom: 20px; }
+  h3 { margin-bottom: 15px; color: #f59e0b; }
+  input { width: 100%; padding: 12px; border-radius: 10px; background: #111827; color: #fff; border: 1px solid #374151; margin-bottom: 10px; outline: none; }
+  button { padding: 10px; border-radius: 8px; border: none; cursor: pointer; font-weight: bold; transition: opacity 0.2s; }
+  button:disabled { opacity: 0.3; cursor: not-allowed; }
+  .btn-main { background: #059669; color: white; width: 100%; margin-bottom: 10px; }
+  .pts-btn { background: #059669; color: white; margin-right: 4px; padding: 5px 10px; font-size: 0.8rem; }
+  .pts-btn.neg { background: #dc2626; }
+  .pts-btn.manual { background: #3b82f6; }
+  .manual-input { width: 50px; padding: 4px; font-size: 0.8rem; margin-right: 4px; display: inline-block; margin-bottom: 0; }
+  .unlock-btn { background: #ef4444; color: white; font-size: 0.7rem; padding: 4px 8px; border-radius: 4px; }
+  .answer-row { background: #111827; padding: 10px; border-radius: 8px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; border-left: 4px solid #374151; }
+  .player-tag { display: inline-flex; align-items: center; gap: 8px; background: #374151; padding: 6px 12px; border-radius: 20px; margin: 4px; font-size: 0.85rem; border: 1px solid transparent; }
+  .player-tag.locked { border-color: #ef4444; background: #450a0a; }
+  .big-timer { font-size: 3rem; text-align: center; color: #f59e0b; }
+  .overlay { display: none; position: fixed; inset: 0; background: #0f0f1a; z-index: 100; padding: 40px; overflow-y: auto; }
+  .results-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; }
+  .result-card { background: #1f2937; padding: 25px; border-radius: 16px; position: relative; border-left: 10px solid #4b5563; }
+  .result-card.correct { border-left-color: #059669; }
+  .result-card.wrong { border-left-color: #dc2626; }
+  .res-name { font-size: 1.4rem; font-weight: bold; margin-bottom: 10px; }
+  .res-ans { color: #d1d5db; font-style: italic; font-size: 1.1rem; line-height: 1.4; }
+  .res-pts { position: absolute; top: 15px; right: 15px; font-weight: bold; font-size: 1.3rem; color: #a78bfa; }
+  .lb-visual-list { max-width: 800px; margin: 0 auto; }
+  .lb-visual-row { display: flex; align-items: center; justify-content: space-between; background: #1f2937; padding: 20px 30px; border-radius: 16px; margin-bottom: 15px; border: 1px solid #374151; }
+  .lb-visual-rank { font-size: 1.5rem; font-weight: bold; color: #a78bfa; width: 50px; }
+  .lb-visual-name { font-size: 1.3rem; font-weight: bold; flex: 1; }
+  .lb-visual-score { font-size: 1.5rem; font-weight: bold; color: #f59e0b; }
+  .back-btn { position: fixed; bottom: 20px; right: 20px; background: #374151; color: white; padding: 12px 24px; border-radius: 12px; cursor: pointer; border: 2px solid #4b5563; z-index: 101; }
+  .lock-info { color: #fca5a5; font-size: 0.75rem; text-align: center; margin-bottom: 10px; }
+  .mini-reset-btn { position: fixed; bottom: 20px; right: 190px; background: #7c3aed; color: white; padding: 12px 24px; border-radius: 12px; cursor: pointer; z-index: 101; border: none; font-size: 0.8rem; }
+  .wheel-container { display: flex; justify-content: center; align-items: flex-start; margin-top: 20px; gap: 40px; }
+  .wheel-column { flex: 0 0 520px; display: flex; flex-direction: column; align-items: center; }
+  .canvas-wrapper { position: relative; margin-bottom: 20px; }
+  .canvas-wrapper::after { content: '▼'; position: absolute; top: -15px; left: 50%; transform: translateX(-50%); color: #ef4444; font-size: 32px; z-index: 10; text-shadow: 0 0 10px rgba(0,0,0,0.5); }
+  canvas { border-radius: 50%; border: 8px solid #374151; background: #1f2937; }
+  .wheel-text-area { width: 100%; height: 100px; background: #111827; color: #fff; border: 1px solid #374151; border-radius: 12px; padding: 10px; resize: none; }
+  #spin-result-overlay { position: fixed; inset: 0; background: rgba(15, 15, 26, 0.95); z-index: 200; display: none; align-items: center; justify-content: center; flex-direction: column; }
+  .result-banner { background: #1f2937; padding: 50px; border-radius: 32px; border: 4px solid #a78bfa; text-align: center; }
+  #passcode-overlay { display: flex; position: fixed; inset: 0; background: #0f0f1a; z-index: 200; align-items: center; justify-content: center; flex-direction: column; text-align: center; }
+  .passcode-card { background: #1f2937; padding: 40px; border-radius: 20px; border: 1px solid #374151; max-width: 350px; width: 90%; }
+</style>
+</head>
+<body>
+
+<div id="passcode-overlay">
+  <div class="passcode-card">
+    <h1 style="color:#f59e0b; margin-bottom:10px;">🔒 Admin Access</h1>
+    <p style="color:#9ca3af; margin-bottom:20px;">Enter host passcode to enter</p>
+    <input type="text" id="host-pass-input" placeholder="Passcode..." style="text-align:center; font-size:1.5rem; letter-spacing:4px;">
+    <button class="btn-main" onclick="checkPasscode()">Enter Dashboard</button>
+    <p id="pass-error" style="color:#ef4444; font-size:0.85rem; margin-top:10px; display:none;">Incorrect passcode</p>
+  </div>
+</div>
+
+<div id="results-overlay" class="overlay">
+  <button class="back-btn" onclick="hideOverlay('results-overlay')">✖ Close & Back</button>
+  <h1 style="margin-bottom:40px; text-align:center; color: #f59e0b;">Round Results</h1>
+  <div class="results-grid" id="overlay-content"></div>
+</div>
+
+<div id="leaderboard-overlay" class="overlay">
+  <button class="back-btn" onclick="hideOverlay('leaderboard-overlay')">✖ Close & Back</button>
+  <h1 style="margin-bottom:40px; text-align:center; color: #a78bfa;">🏆 Leaderboard</h1>
+  <div class="lb-visual-list" id="lb-overlay-content"></div>
+</div>
+
+<div id="assign-drinks-overlay" class="overlay">
+  <button class="back-btn" onclick="hideOverlay('assign-drinks-overlay')">✖ Close & Back</button>
+  <button class="mini-reset-btn" onclick="resetWheels()">Reset Wheel</button>
+  <h1 style="margin-bottom:20px; text-align:center; color: #f59e0b;">Assign Drinks</h1>
+  <div id="drink-error" style="color:#ef4444; text-align:center; margin-bottom:10px; display:none;">Count must match!</div>
+  
+  <div class="wheel-container">
+    <div class="wheel-column">
+      <h3>Drinks</h3>
+      <div class="canvas-wrapper"><canvas id="wheel-left" width="500" height="500"></canvas></div>
+      <textarea id="left-text" class="wheel-text-area"></textarea>
+    </div>
+    <div style="display:flex; align-items:center;">
+      <button id="btn-spin" class="btn-main" style="background:#7c3aed; width:120px; height:120px; border-radius:50%;" onclick="startSpin()">DRAAI</button>
+    </div>
+    <div class="wheel-column">
+      <h3>Participants</h3>
+      <div class="canvas-wrapper"><canvas id="wheel-right" width="500" height="500"></canvas></div>
+      <textarea id="right-text" class="wheel-text-area"></textarea>
+    </div>
+  </div>
+</div>
+
+<div id="spin-result-overlay">
+    <div class="result-banner">
+        <h1 id="result-text" style="font-size: 3rem; margin-bottom: 30px;"></h1>
+        <button id="btn-next" class="btn-main" style="width:200px;" onclick="dismissResult()">NEXT</button>
+    </div>
+</div>
+
+<h1>🎯 Host Dashboard</h1>
+<div class="grid">
+  <div>
+    <div class="card">
+      <h3>1. Round Configuration</h3>
+      <input type="text" id="q-input" placeholder="Type question here...">
+      <input type="number" id="t-input" value="30" min="1">
+      <div id="start-lock-msg" class="lock-info" style="display:none;">⚠️ Press Reset to enable Start Round</div>
+      <button id="btn-start" class="btn-main" onclick="start()">▶ Start Round</button>
+      <button id="btn-results" class="btn-main" style="background:#3b82f6" onclick="showOverlay('results-overlay')">👀 Show Results Visual</button>
+      <button id="btn-lb" class="btn-main" style="background:#d97706" onclick="showLeaderboardVisual()">📊 Leaderboard Visual</button>
+      <button id="btn-reset" class="btn-main" style="background:#7c3aed" onclick="socket.emit('new_question')">🔄 Reset for New Round</button>
+      <button class="btn-main" style="background:#ec4899" onclick="openAssignDrinks()">🍹 Assign Drinks</button>
+    </div>
+    <div class="card">
+      <h3>2. Status: <span id="phase-label" style="color: #a78bfa;">waiting</span></h3>
+      <div class="big-timer" id="timer-val">0</div>
+      <div id="player-list"></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>3. Participant Answers</h3>
+    <div id="answer-list"></div>
+  </div>
+</div>
+
+<script>
+  const socket = io();
+  let currentPlayers = [];
+  let wheels = {
+      left: { items: [], angle: 0, speed: 0, spinning: false, friction: 0.985 },
+      right: { items: [], angle: 0, speed: 0, spinning: false, friction: 0.994 }
+  };
+  let lastResult = { d: '', p: '' };
+
+  socket.on('host_notification', (data) => {
+    const log = document.createElement('div');
+    log.style.cssText = "position:fixed; top:20px; right:20px; background:#dc2626; color:white; padding:15px 25px; border-radius:10px; z-index:10000; font-weight:bold; box-shadow: 0 4px 15px rgba(0,0,0,0.5); animation: shake 0.5s;";
+    log.textContent = data.message;
+    document.body.appendChild(log);
+    setTimeout(() => log.remove(), 6000);
+  });
+
+  // Simple shake animation for cheat alerts
+  const style = document.createElement('style');
+  style.innerHTML = `@keyframes shake { 0% { transform: translateX(0); } 25% { transform: translateX(-5px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-5px); } 100% { transform: translateX(0); } }`;
+  document.head.appendChild(style);
+
+  function checkPasscode() {
+    const input = document.getElementById('host-pass-input').value;
+    if (input === '0804') document.getElementById('passcode-overlay').style.display = 'none';
+    else document.getElementById('pass-error').style.display = 'block';
+  }
+
+  function start() {
+    socket.emit('set_timer', { duration: document.getElementById('t-input').value });
+    socket.emit('start_round', { question: document.getElementById('q-input').value });
+  }
+
+  function showOverlay(id) { document.getElementById(id).style.display = 'block'; }
+  function hideOverlay(id) { document.getElementById(id).style.display = 'none'; }
+
+  function showLeaderboardVisual() {
+    socket.emit('show_leaderboard');
+    showOverlay('leaderboard-overlay');
+  }
+
+  function emitManualPoints(token) {
+    const val = document.getElementById(`manual-${token}`).value;
+    const points = parseFloat(val);
+    if (!isNaN(points)) socket.emit('give_points', {sessionToken: token, points: points});
+  }
+
+  function openAssignDrinks() {
+      resetWheels();
+      showOverlay('assign-drinks-overlay');
+      initWheels();
+  }
+
+  function resetWheels() {
+      const drinkList = ["Limoncello", "Ammaretto", "Vodka", "Bacardi", "Sambucka", "Tequilla", "Jack Daniëls", "Zure bom", "Apfelkorn", "Salmari", "Pink Gin"];
+      document.getElementById('left-text').value = drinkList.join('\n');
+      document.getElementById('right-text').value = [...currentPlayers, 'Hosts'].join('\n');
+      updateWheelItems();
+  }
+
+  function updateWheelItems() {
+      wheels.left.items = document.getElementById('left-text').value.split('\n').filter(t => t.trim());
+      wheels.right.items = document.getElementById('right-text').value.split('\n').filter(t => t.trim());
+      const mismatch = wheels.left.items.length !== wheels.right.items.length;
+      document.getElementById('drink-error').style.display = mismatch ? 'block' : 'none';
+      document.getElementById('btn-spin').disabled = mismatch || wheels.left.items.length === 0;
+  }
+
+  function initWheels() {
+      if(!window.animIdx) {
+          wheels.left.speed = 0.01;
+          wheels.right.speed = 0.01;
+          window.animIdx = requestAnimationFrame(animate);
+          document.getElementById('left-text').addEventListener('input', updateWheelItems);
+          document.getElementById('right-text').addEventListener('input', updateWheelItems);
+      }
+  }
+
+  function drawW(id, w) {
+      const canvas = document.getElementById(id);
+      if(!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const items = w.items;
+      ctx.clearRect(0,0,500,500);
+      if(!items.length) return;
+      const arc = (Math.PI*2)/items.length;
+      items.forEach((item, i) => {
+          ctx.beginPath();
+          ctx.fillStyle = `hsl(${(i*360)/items.length}, 60%, 45%)`;
+          ctx.moveTo(250,250);
+          ctx.arc(250,250,245, w.angle + i*arc, w.angle + (i+1)*arc);
+          ctx.fill();
+          ctx.stroke();
+          ctx.save();
+          ctx.translate(250,250);
+          ctx.rotate(w.angle + i*arc + arc/2);
+          ctx.fillStyle = "white";
+          ctx.font = "bold 16px sans-serif";
+          ctx.fillText(item.substring(0,15), 100, 5);
+          ctx.restore();
+      });
+  }
+
+  function animate() {
+      drawW('wheel-left', wheels.left);
+      drawW('wheel-right', wheels.right);
+      wheels.left.angle += wheels.left.speed;
+      wheels.right.angle += wheels.right.speed;
+      if(wheels.left.spinning || wheels.right.spinning) {
+          if(wheels.left.spinning) {
+              wheels.left.speed *= wheels.left.friction;
+              if(wheels.left.speed < 0.001) { wheels.left.speed = 0; wheels.left.spinning = false; }
+          }
+          if(wheels.right.spinning) {
+              wheels.right.speed *= wheels.right.friction;
+              if(wheels.right.speed < 0.001) { wheels.right.speed = 0; wheels.right.spinning = false; }
+          }
+          if(!wheels.left.spinning && !wheels.right.spinning && wheels.left.speed === 0 && wheels.right.speed === 0) {
+              const pick = (w) => {
+                  const norm = (w.angle % (Math.PI*2) + Math.PI*2) % (Math.PI*2);
+                  const idx = Math.floor(((Math.PI*2 - norm - Math.PI/2) % (Math.PI*2) + (Math.PI*2)) % (Math.PI*2) / ((Math.PI*2)/w.items.length));
+                  return w.items[idx];
+              };
+              lastResult.d = pick(wheels.left);
+              lastResult.p = pick(wheels.right);
+              setTimeout(() => {
+                document.getElementById('result-text').textContent = `${lastResult.p} ➔ ${lastResult.d}`;
+                document.getElementById('spin-result-overlay').style.display = 'flex';
+                wheels.left.speed = 0.01; wheels.right.speed = 0.01;
+              }, 1000);
+          }
+      }
+      requestAnimationFrame(animate);
+  }
+
+  function startSpin() {
+      wheels.left.spinning = true; wheels.right.spinning = true;
+      wheels.left.speed = 0.6 + Math.random()*0.2;
+      wheels.right.speed = 0.6 + Math.random()*0.2;
+      document.getElementById('btn-spin').disabled = true;
+  }
+
+  function dismissResult() {
+      document.getElementById('spin-result-overlay').style.display = 'none';
+      const clean = (id, val) => {
+          const area = document.getElementById(id);
+          area.value = area.value.split('\n').filter(l => l.trim() && l.trim() !== val).join('\n');
+      };
+      clean('left-text', lastResult.d);
+      clean('right-text', lastResult.p);
+      updateWheelItems();
+      if(wheels.left.items.length === 1) {
+          document.getElementById('result-text').textContent = `LAST: ${wheels.right.items[0]} ➔ ${wheels.left.items[0]}`;
+          document.getElementById('spin-result-overlay').style.display = 'flex';
+          document.getElementById('btn-next').textContent = "FINISH";
+          document.getElementById('btn-next').onclick = () => location.reload();
+      } else document.getElementById('btn-spin').disabled = false;
+  }
+
+  socket.on('state_update', (state) => {
+    document.getElementById('phase-label').textContent = state.phase;
+    document.getElementById('timer-val').textContent = state.timeLeft;
+    const isWaiting = state.phase === 'waiting';
+    const isActive = state.phase === 'active';
+    document.getElementById('btn-start').disabled = !isWaiting;
+    document.getElementById('start-lock-msg').style.display = isWaiting ? 'none' : 'block';
+    ['btn-results','btn-lb','btn-reset'].forEach(id => document.getElementById(id).disabled = isActive);
+    currentPlayers = Object.values(state.players).map(p => p.name);
+
+    const pList = document.getElementById('player-list');
+    pList.innerHTML = Object.entries(state.players).map(([token, p]) => {
+      let statusColor = p.isLocked ? '#dc2626' : 'inherit';
+      return `
+      <div class="player-tag ${p.isLocked ? 'locked' : ''}" style="color: ${statusColor}">
+        ${p.name} (${p.score})
+        <div style="display: flex; gap: 4px; margin-left: 8px;">
+          ${p.rejoinRequest ? `<button class="unlock-btn" style="background: #3b82f6; width: auto; font-size: 0.6rem;" onclick="socket.emit('approve_rejoin', {sessionToken:'${token}'})">ACCEPT REJOIN</button>` : ''}
+          ${p.isLocked && !p.rejoinRequest ? `<button class="unlock-btn" onclick="socket.emit('unlock_player', {sessionToken:'${token}'})">🔓</button>` : ''}
+          <button class="unlock-btn" style="background: #dc2626;" onclick="if(confirm('Kick ${p.name}?')) socket.emit('kick_player', {sessionToken:'${token}'})">✕</button>
+        </div>
+      </div>`;
+    }).join('');
+
+    const aList = document.getElementById('answer-list');
+    const answersHtml = Object.entries(state.answers).map(([token, a]) => {
+      const p = state.players[token] || { name: 'Player' };
+      return `
+        <div class="answer-row" style="border-left-color: ${p.lastCorrect ? '#059669' : '#374151'}">
+          <div style="flex: 1">
+            <div style="font-size:0.75rem; color:#9ca3af;">${p.name}</div>
+            <div style="font-size:1.1rem;">${a.answer}</div>
+          </div>
+          <div style="display: flex; align-items: center;">
+            <button class="pts-btn neg" onclick="socket.emit('give_points', {sessionToken:'${token}', points:-1})">-1</button>
+            <button class="pts-btn neg" onclick="socket.emit('give_points', {sessionToken:'${token}', points:0})">0</button>
+            <button class="pts-btn" onclick="socket.emit('give_points', {sessionToken:'${token}', points:0.5})">0.5</button>
+            <button class="pts-btn" onclick="socket.emit('give_points', {sessionToken:'${token}', points:1})">1</button>
+            <input type="number" step="0.1" id="manual-${token}" class="manual-input" placeholder="0.0">
+            <button class="pts-btn manual" onclick="emitManualPoints('${token}')">Add</button>
+          </div>
+        </div>`;
+    }).join('');
+
+    const resultsOverlayContent = document.getElementById('overlay-content');
+    resultsOverlayContent.innerHTML = Object.entries(state.players).map(([token, p]) => {
+      const ans = state.answers[token] ? state.answers[token].answer : "No answer";
+      return `
+        <div class="result-card ${p.lastCorrect ? 'correct' : 'wrong'}">
+          <div class="res-pts">${p.lastPoints > 0 ? '+' : ''}${p.lastPoints}</div>
+          <div class="res-name" style="color:${p.lastCorrect ? '#34d399' : '#f87171'}">${p.name}</div>
+          <div class="res-ans">"${ans}"</div>
+        </div>`;
+    }).join('');
+
+    const lbOverlayContent = document.getElementById('lb-overlay-content');
+    const sortedPlayers = Object.values(state.players).sort((a,b) => b.score - a.score);
+    lbOverlayContent.innerHTML = sortedPlayers.map((p, i) => `
+      <div class="lb-visual-row">
+        <span class="lb-visual-rank">#${i + 1}</span>
+        <span class="lb-visual-name">${p.name}</span>
+        <span class="lb-visual-score">${p.score} pts</span>
+      </div>`).join('');
+    aList.innerHTML = (state.phase === 'results' || isActive) ? answersHtml : "<p>Round inactive.</p>";
+  });
+</script>
+</body>
+</html>
